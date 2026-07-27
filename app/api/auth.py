@@ -13,12 +13,18 @@ router = APIRouter(prefix="/auth", tags=["authentication"])
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 def register(data: UserRegister, db: DatabaseSession) -> User:
-    return AuthService(db).register(data)
+    try:
+        return AuthService(db).register(data)
+    except ValueError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
 
 
 @router.post("/login", response_model=TokenPair)
 def login(data: UserLogin, db: DatabaseSession) -> TokenPair:
-    return AuthService(db).login(data)
+    try:
+        return AuthService(db).login(data)
+    except ValueError as error:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(error)) from error
 
 
 @router.post("/refresh", response_model=TokenPair)

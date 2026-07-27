@@ -1,4 +1,4 @@
-from fastapi import HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.security import create_access_token, create_refresh_token, hash_password, verify_password
@@ -12,22 +12,24 @@ class AuthService:
         self.users = UserRepository(db)
 
     def register(self, data: UserRegister) -> User:
-        if self.users.get_by_email(str(data.email)) is not None:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email is already registered")
-        if self.users.get_by_username(data.username) is not None:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username is already taken")
-
         user = User(
             username=data.username,
             email=str(data.email),
             hashed_password=hash_password(data.password),
         )
-        return self.users.create(user)
+        try:
+            return self.users.save(user)
+        except IntegrityError as error:
+            self.users.db.rollback()
+            constraint = str(error.orig)
+            if "users_email_key" in constraint:
+                raise ValueError("Email is already registered") from error
+            raise ValueError("Username is already taken") from error
 
     def login(self, data: UserLogin) -> TokenPair:
         user = self.users.get_by_email(str(data.email))
         if user is None or not verify_password(data.password, user.hashed_password):
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
+            raise ValueError("Invalid email or password")
         return self._tokens_for(user)
 
     def refresh(self, user: User) -> TokenPair:

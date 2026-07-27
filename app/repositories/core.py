@@ -1,3 +1,4 @@
+from typing import TypeVar
 from uuid import UUID
 
 from sqlalchemy import select
@@ -10,9 +11,22 @@ from app.models.project import Project
 from app.models.task import Task
 
 
+ModelT = TypeVar("ModelT")
+
+
 class CoreRepository:
     def __init__(self, db: Session) -> None:
         self.db = db
+
+    def save(self, entity: ModelT) -> ModelT:
+        self.db.add(entity)
+        self.db.commit()
+        self.db.refresh(entity)
+        return entity
+
+    def delete(self, entity: object) -> None:
+        self.db.delete(entity)
+        self.db.commit()
 
     def organizations_for_user(self, user_id: UUID) -> list[Organization]:
         statement = (
@@ -109,12 +123,18 @@ class CoreRepository:
             .options(joinedload(Attachment.task).joinedload(Task.project))
         )
 
-    def save(self, entity: object) -> object:
-        self.db.add(entity)
-        self.db.commit()
-        self.db.refresh(entity)
-        return entity
+    def attachment_filepaths_for_task(self, task_id: UUID) -> list[str]:
+        return list(self.db.scalars(select(Attachment.filepath).where(Attachment.task_id == task_id)))
 
-    def delete(self, entity: object) -> None:
-        self.db.delete(entity)
-        self.db.commit()
+    def attachment_filepaths_for_project(self, project_id: UUID) -> list[str]:
+        statement = select(Attachment.filepath).join(Task).where(Task.project_id == project_id)
+        return list(self.db.scalars(statement))
+
+    def attachment_filepaths_for_organization(self, organization_id: UUID) -> list[str]:
+        statement = (
+            select(Attachment.filepath)
+            .join(Task)
+            .join(Project)
+            .where(Project.organization_id == organization_id)
+        )
+        return list(self.db.scalars(statement))

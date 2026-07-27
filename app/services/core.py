@@ -1,3 +1,4 @@
+from pathlib import Path
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -9,6 +10,7 @@ from app.models.project import Project
 from app.models.task import Task
 from app.models.user import User
 from app.repositories.core import CoreRepository
+from app.services.storage import LocalAttachmentStorage
 from app.schemas.comment import CommentCreate
 from app.schemas.organization import OrganizationCreate, OrganizationUpdate
 from app.schemas.project import ProjectCreate, ProjectUpdate
@@ -42,12 +44,14 @@ class CoreService:
         self._require_owner(organization)
         for field, value in data.model_dump(exclude_unset=True).items():
             setattr(organization, field, value)
-        return self.repository.save(organization)  # type: ignore[return-value]
+        return self.repository.save(organization)
 
     def delete_organization(self, organization_id: UUID) -> None:
         organization = self._organization(organization_id)
         self._require_owner(organization)
+        filepaths = self.repository.attachment_filepaths_for_organization(organization.id)
         self.repository.delete(organization)
+        self._delete_attachment_files(filepaths)
 
     def list_projects(self, organization_id: UUID | None) -> list[Project]:
         if organization_id is not None:
@@ -57,7 +61,7 @@ class CoreService:
     def create_project(self, data: ProjectCreate) -> Project:
         organization = self._organization(data.organization_id)
         self._require_member(organization)
-        return self.repository.save(Project(**data.model_dump()))  # type: ignore[return-value]
+        return self.repository.save(Project(**data.model_dump()))
 
     def get_project(self, project_id: UUID) -> Project:
         project = self._project(project_id)
@@ -72,12 +76,14 @@ class CoreService:
         self._require_owner(self._organization(project.organization_id))
         for field, value in data.model_dump(exclude_unset=True).items():
             setattr(project, field, value)
-        return self.repository.save(project)  # type: ignore[return-value]
+        return self.repository.save(project)
 
     def delete_project(self, project_id: UUID) -> None:
         project = self.get_project(project_id)
         self._require_owner(self._organization(project.organization_id))
+        filepaths = self.repository.attachment_filepaths_for_project(project.id)
         self.repository.delete(project)
+        self._delete_attachment_files(filepaths)
 
     def list_tasks(self, project_id: UUID | None) -> list[Task]:
         if project_id is not None:
@@ -89,7 +95,7 @@ class CoreService:
         if data.assignee_id is not None:
             self._require_assignee_membership(project.organization_id, data.assignee_id)
         task = Task(**data.model_dump(), creator_id=self.user.id)
-        return self.repository.save(task)  # type: ignore[return-value]
+        return self.repository.save(task)
 
     def get_task(self, task_id: UUID) -> Task:
         task = self._task(task_id)
@@ -109,14 +115,16 @@ class CoreService:
             self._require_assignee_membership(organization.id, changes["assignee_id"])
         for field, value in changes.items():
             setattr(task, field, value)
-        return self.repository.save(task)  # type: ignore[return-value]
+        return self.repository.save(task)
 
     def delete_task(self, task_id: UUID) -> None:
         task = self.get_task(task_id)
         organization = self._organization(task.project.organization_id)
         if task.creator_id != self.user.id and organization.owner_id != self.user.id:
             self._forbidden()
+        filepaths = self.repository.attachment_filepaths_for_task(task.id)
         self.repository.delete(task)
+        self._delete_attachment_files(filepaths)
 
     def list_comments(self, task_id: UUID) -> list[Comment]:
         self.get_task(task_id)
@@ -124,7 +132,13 @@ class CoreService:
 
     def create_comment(self, task_id: UUID, data: CommentCreate) -> Comment:
         self.get_task(task_id)
-        return self.repository.save(Comment(task_id=task_id, author_id=self.user.id, content=data.content))  # type: ignore[return-value]
+        return self.repository.save(Comment(task_id=task_id, author_id=self.user.id, content=data.content))
+
+    @staticmethod
+    def _delete_attachment_files(filepaths: list[str]) -> None:
+        storage = LocalAttachmentStorage(Path(__file__).resolve().parent.parent / "uploads")
+        for filepath in filepaths:
+            storage.delete(filepath)
 
     def _organization(self, organization_id: UUID) -> Organization:
         organization = self.repository.get_organization(organization_id)
