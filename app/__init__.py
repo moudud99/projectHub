@@ -1,0 +1,2 @@
+"""ProjectHub application package."""
+

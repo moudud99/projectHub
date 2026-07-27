@@ -1,0 +1,31 @@
+services:
+  test-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: projecthub_test
+      POSTGRES_USER: projecthub_test
+      POSTGRES_PASSWORD: projecthub_test
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U projecthub_test -d projecthub_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  tests:
+    build:
+      context: .
+      args:
+        INSTALL_DEV: "true"
+    environment:
+      APP_NAME: ProjectHub Test
+      APP_ENV: testing
+      DATABASE_URL: postgresql+psycopg://projecthub_test:projecthub_test@test-db:5432/projecthub_test
+      SECRET_KEY: test-secret-key-not-for-deployment
+      ACCESS_TOKEN_EXPIRE_MINUTES: "30"
+      REFRESH_TOKEN_EXPIRE_DAYS: "7"
+    depends_on:
+      test-db:
+        condition: service_healthy
+    command: sh -c "alembic upgrade head && pytest -q"
