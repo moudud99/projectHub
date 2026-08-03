@@ -21,3 +21,9 @@ def search_tasks(
     db: DatabaseSession, current_user: CurrentUser, q: str = Query(min_length=1, max_length=200)
 ) -> list[TaskResponse]:
     return CoreService(db, current_user).search_tasks(q)
+
+@router.get("/user/task_status", response_model=list[TaskResponse])
+def search_tasks_by_status(
+    db:DatabaseSession, current_user: CurrentUser, q: str = Query(min_length=1, max_length=200)
+) -> list[TaskResponse]:
+    return CoreService(db, current_user).search_tasks_by_status(q)

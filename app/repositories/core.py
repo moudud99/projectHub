@@ -107,6 +107,18 @@ class CoreRepository:
         )
         return list(self.db.scalars(statement).unique())
 
+    def search_tasks_by_status(self, user_id: UUID, query: str) -> list[Task]:
+        statement = (
+            select(Task)
+            .join(Project, Task.project_id == Project.id)
+            .join(Organization, Project.organization_id == Organization.id)
+            .join(OrganizationMember, OrganizationMember.organization_id == Organization.id)
+            .where(OrganizationMember.user_id == user_id, Task.status.ilike(f"%{query}%"))
+            .options(joinedload(Task.creator), joinedload(Task.assignee))
+            .order_by(Task.updated_at.desc())
+        )
+        return list(self.db.scalars(statement).unique())
+
     def comments_for_task(self, task_id: UUID) -> list[Comment]:
         statement = (
             select(Comment)

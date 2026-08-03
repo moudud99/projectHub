@@ -71,6 +71,9 @@ class CoreService:
     def search_projects(self, query: str) -> list[Project]:
         return self.repository.search_projects(self.user.id, query)
 
+    def search_tasks_by_status(self, query: str) -> list[Task]:
+        return self.repository.search_tasks_by_status(self.user.id, query)
+
     def update_project(self, project_id: UUID, data: ProjectUpdate) -> Project:
         project = self.get_project(project_id)
         self._require_owner(self._organization(project.organization_id))
