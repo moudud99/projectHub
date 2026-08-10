@@ -10,6 +10,7 @@ from app.models.mixins import TimestampMixin
 
 if TYPE_CHECKING:
     from app.models.organization import Organization
+    from app.models.sprint import Sprint, SprintPlan
     from app.models.task import Task
 
 
@@ -26,3 +27,9 @@ class Project(TimestampMixin, Base):
 
     organization: Mapped["Organization"] = relationship(back_populates="projects")
     tasks: Mapped[list["Task"]] = relationship(back_populates="project", cascade="all, delete-orphan")
+    sprint_plans: Mapped[list["SprintPlan"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
+    sprints: Mapped[list["Sprint"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )

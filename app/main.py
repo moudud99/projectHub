@@ -12,6 +12,8 @@ from app.api.comments import router as comments_router
 from app.api.organizations import router as organizations_router
 from app.api.projects import router as projects_router
 from app.api.search import router as search_router
+from app.api.sprint_plans import plan_router as sprint_plan_router
+from app.api.sprint_plans import project_router as project_sprint_plan_router
 from app.api.tasks import router as tasks_router
 
 
@@ -33,6 +35,8 @@ app.include_router(projects_router)
 app.include_router(tasks_router)
 app.include_router(comments_router)
 app.include_router(search_router)
+app.include_router(project_sprint_plan_router)
+app.include_router(sprint_plan_router)
 
 
 @app.get("/health", tags=["health"])

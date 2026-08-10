@@ -11,6 +11,7 @@ from app.models.mixins import CreatedAtMixin
 if TYPE_CHECKING:
     from app.models.comment import Comment
     from app.models.organization import Organization, OrganizationMember
+    from app.models.sprint import SprintPlan
     from app.models.task import Task
 
 
@@ -33,3 +34,4 @@ class User(CreatedAtMixin, Base):
         back_populates="assignee", foreign_keys="Task.assignee_id"
     )
     comments: Mapped[list["Comment"]] = relationship(back_populates="author")
+    created_sprint_plans: Mapped[list["SprintPlan"]] = relationship(back_populates="creator")
