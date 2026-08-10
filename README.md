@@ -1,10 +1,10 @@
 # ProjectHub
 
-A learning-focused project-management API built with FastAPI, SQLAlchemy, and PostgreSQL.
+A learning-focused project-management API built with FastAPI, SQLAlchemy, and PostgreSQL. It supports organizations, projects, tasks, comments, attachments, search, and an optional AI-assisted sprint-planning capability.
 
 ## Sprint planning
 
-ProjectHub can prepare an AI-assisted sprint proposal from a project's unfinished tasks. It is a decision-support feature: generation creates a **draft** only and never changes any task. A project member can review or edit the proposal, then explicitly accept it. Acceptance creates a 14-day active sprint and copies the still-eligible recommended task IDs into that sprint; the original task records, including their status and assignee, remain unchanged.
+As an optional decision-support feature, ProjectHub can prepare an AI-assisted sprint proposal from a project's unfinished tasks. Generation creates a **draft** only and never changes any task. A project member can review or edit the proposal, then explicitly accept it. Acceptance creates a 14-day active sprint and copies the still-eligible recommended task IDs into that sprint; the original task records, including their status and assignee, remain unchanged.
 
 Generate a proposal with `POST /projects/{project_id}/sprint-plans`; the interactive API documentation includes the full request and response contracts at `http://localhost:8000/docs`.
 

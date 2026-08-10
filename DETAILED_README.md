@@ -1,12 +1,12 @@
 # ProjectHub: Detailed Guide
 
-ProjectHub is a learning-focused project-management REST API. It is inspired by tools such as Jira, Linear, and Trello, while deliberately remaining a single FastAPI application with a clear, approachable architecture.
+ProjectHub is a learning-focused project-management REST API. It is inspired by tools such as Jira, Linear, and Trello, while deliberately remaining a single FastAPI application with a clear, approachable architecture. Sprint planning is one optional feature alongside the core organization, project, task, collaboration, attachment, and search workflows.
 
 The project demonstrates modern Python backend development with FastAPI, SQLAlchemy 2.0, PostgreSQL, Alembic, Pydantic v2, JWT authentication, Docker, Pytest, and a locally hosted Ollama integration for sprint-planning proposals.
 
 ## What it does
 
-Authenticated users can create organizations, organize work into projects, create and manage tasks, add task comments, upload local file attachments, search their accessible projects and tasks, and ask for an AI-assisted sprint proposal.
+Authenticated users can create organizations, organize work into projects, create and manage tasks, add task comments, upload local file attachments, search their accessible projects and tasks, and optionally ask for an AI-assisted sprint proposal.
 
 Sprint planning is decision support, not autonomous task management. It uses the project's unfinished work to create a reviewable draft. The user can edit, accept, or reject that draft; only acceptance creates a 14-day sprint. Existing task records are never automatically updated, reassigned, or closed.
 
