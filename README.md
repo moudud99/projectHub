@@ -1,6 +1,12 @@
 # ProjectHub
 
-A learning-focused project-management API built with FastAPI, SQLAlchemy, and PostgreSQL. It supports organizations, projects, tasks, comments, attachments, search, and an optional AI-assisted sprint-planning capability.
+A learning-focused project-management API built with FastAPI, SQLAlchemy, and PostgreSQL. It supports organizations, projects, tasks, comments, attachments, search, AI-assisted sprint planning, and on-demand AI task assignment.
+
+## Task assignment agent
+
+Users maintain a global plain-text skill list through `GET` and `PUT /users/me/skills`. Creating a task never invokes AI. A member of the task's organization can later call `POST /tasks/{task_id}/assignment`; this queues a durable background run and returns `202 Accepted`. Poll `GET /tasks/{task_id}/assignment` for `queued`, `running`, `assigned`, `no_match`, `failed`, or `superseded` status.
+
+The worker uses Ollama first to extract required skills and then to map them to the exact, identity-free skill vocabulary of the organization's members. Application code selects the member with the most matches, using their active workload across all organizations as the tie-breaker. A completed analysis with no matching skill is returned as `200 OK` with `status: "no_match"` and `reason_code: "no_matching_skill"`.
 
 ## Sprint planning
 
@@ -34,7 +40,9 @@ docker compose up --build -d
 docker compose exec -T api alembic upgrade head
 ```
 
-Run the migration before using sprint planning; it creates the plan and sprint tables. For native (non-Compose) development, use `OLLAMA_BASE_URL=http://localhost:11434` instead. The Compose fallback timeout is shorter, so set the 600-second value explicitly for this model.
+Run the migration before using sprint planning or task assignment. For native (non-Compose) development, use `OLLAMA_BASE_URL=http://localhost:11434` instead. The Compose fallback timeout is shorter, so set the 600-second value explicitly for this model. Compose starts the `assignment-worker` service alongside the API and database.
+
+The worker safely retries its database poll while migrations are pending and has an `unless-stopped` restart policy, but it cannot process assignment requests until `alembic upgrade head` succeeds.
 
 Open `http://localhost:8000/docs` for the API documentation.
 
@@ -50,6 +58,16 @@ Open `http://localhost:8000/docs` for the API documentation.
 - **500 Internal Server Error after deployment:** apply the current schema migration with `docker compose exec -T api alembic upgrade head`.
 
 The log is a development diagnostic, not an audit record. It can contain project data and is removed when the API container is recreated. Ollama Cloud is not currently supported for this flow because it requires structured JSON output validation.
+
+### Task-assignment troubleshooting
+
+Assignment runs retain durable status and safe error categories in PostgreSQL. Response bodies from the applicable Ollama stages are redacted and written to a rotating, temporary JSON Lines log in the worker container:
+
+```powershell
+docker compose exec -T assignment-worker cat /tmp/projecthub-task-assignment.log
+```
+
+The response log is diagnostic rather than an audit record, is truncated per response, and disappears when the worker container is recreated. Prompts, workload, and skill-to-user mappings are not logged; known exact task content and email/UUID-like response values are redacted. Model output can still paraphrase sensitive information, so restrict access to this log.
 
 ## Fresh test environment
 

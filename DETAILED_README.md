@@ -1,12 +1,12 @@
 # ProjectHub: Detailed Guide
 
-ProjectHub is a learning-focused project-management REST API. It is inspired by tools such as Jira, Linear, and Trello, while deliberately remaining a single FastAPI application with a clear, approachable architecture. Sprint planning is one optional feature alongside the core organization, project, task, collaboration, attachment, and search workflows.
+ProjectHub is a learning-focused project-management REST API. It is inspired by tools such as Jira, Linear, and Trello, while deliberately remaining a single FastAPI application with a clear, approachable architecture. AI sprint planning and on-demand task assignment are optional features alongside the core organization, project, task, collaboration, attachment, and search workflows.
 
-The project demonstrates modern Python backend development with FastAPI, SQLAlchemy 2.0, PostgreSQL, Alembic, Pydantic v2, JWT authentication, Docker, Pytest, and a locally hosted Ollama integration for sprint-planning proposals.
+The project demonstrates modern Python backend development with FastAPI, SQLAlchemy 2.0, PostgreSQL, Alembic, Pydantic v2, JWT authentication, Docker, Pytest, and a locally hosted Ollama integration for structured planning and task-skill analysis.
 
 ## What it does
 
-Authenticated users can create organizations, organize work into projects, create and manage tasks, add task comments, upload local file attachments, search their accessible projects and tasks, and optionally ask for an AI-assisted sprint proposal.
+Authenticated users can create organizations, organize work into projects, create and manage tasks, maintain a global skill list, add task comments, upload local file attachments, search their accessible projects and tasks, request an AI-assisted sprint proposal, and explicitly queue AI-assisted assignment for an unassigned task.
 
 Sprint planning is decision support, not autonomous task management. It uses the project's unfinished work to create a reviewable draft. The user can edit, accept, or reject that draft; only acceptance creates a 14-day sprint. Existing task records are never automatically updated, reassigned, or closed.
 
@@ -25,11 +25,12 @@ app/
 |- schemas/         # Pydantic request and response contracts
 |- repositories/    # Database queries and persistence operations
 |- services/        # Business rules, authorization, Ollama, planning, validation
+|- workers/         # Durable PostgreSQL-backed task-assignment worker
 |- uploads/         # Local attachment storage
 `- main.py          # Application factory and router registration
 ```
 
-Routes handle HTTP concerns. Services apply authorization and business rules; the sprint-planning service builds task context, calls Ollama, validates the structured proposal, and applies the accepted-plan lifecycle. Repositories contain the rest of the database access. This separation keeps features small and easier to test.
+Routes handle HTTP concerns. Services apply authorization and business rules. Sprint planning builds and validates a proposal, while the assignment worker performs two identity-free Ollama stages and selects a user deterministically from database state. Repositories contain the rest of the database access. This separation keeps features small and easier to test.
 
 ## Technology stack
 
@@ -43,7 +44,7 @@ Routes handle HTTP concerns. Services apply authorization and business rules; th
 | Authentication | JWT with PyJWT |
 | Password hashing | Argon2 through pwdlib |
 | File uploads | python-multipart and local storage |
-| AI planning | Local Ollama HTTP API with `httpx`; structured JSON proposal validation |
+| AI workflows | Local Ollama HTTP API with `httpx`; structured JSON validation |
 | Containers | Docker and Docker Compose |
 | Tests | Pytest and FastAPI TestClient |
 
@@ -52,10 +53,12 @@ Routes handle HTTP concerns. Services apply authorization and business rules; th
 | Model | Purpose |
 | --- | --- |
 | User | Account credentials and identity. |
+| UserSkill | A normalized skill name belonging to a user across organizations. |
 | Organization | A workspace owned by a user. |
 | OrganizationMember | Membership and role record linking users to organizations. |
 | Project | A project inside an organization. |
 | Task | A unit of work inside a project, with status, priority, due date, creator, and optional assignee. |
+| TaskAssignmentRun | A durable queued analysis run, its internal skill results, outcome, and diagnostics. |
 | Comment | A message attached to a task. |
 | Attachment | Metadata for a task file stored locally. |
 | SprintPlan | A generated, editable sprint proposal with goal, summary, risks, status, task cap, and creator. |
@@ -101,6 +104,13 @@ Organization owners can update or delete their organizations and projects. Organ
 | POST | `/auth/refresh` | Exchange a refresh token for a new token pair. |
 | GET | `/auth/me` | Return the authenticated user profile. |
 
+### User skills
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| GET | `/users/me/skills` | List the authenticated user's global skills. |
+| PUT | `/users/me/skills` | Atomically replace the authenticated user's skills. |
+
 ### Organizations
 
 | Method | Endpoint | Description |
@@ -121,6 +131,19 @@ Organization owners can update or delete their organizations and projects. Organ
 | GET | `/tasks` | List accessible tasks; optionally filter with `project_id`. |
 | POST | `/tasks` | Create a task. |
 | GET/PATCH/DELETE | `/tasks/{task_id}` | Read, update, or delete a task. |
+
+### On-demand task assignment
+
+Creating a task does not invoke Ollama. Any member of the task's organization can explicitly start assignment for an unassigned `todo` or `in_progress` task.
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| POST | `/tasks/{task_id}/assignment` | Queue assignment and return `202`; an active request is idempotent. |
+| GET | `/tasks/{task_id}/assignment` | Return the latest assignment run for polling. |
+
+The worker first extracts free-form requirements from only the task title and description. It then sends those requirements and a de-duplicated, identity-free list of organization-member skills to Ollama. The validated response may contain only exact values from that list. Application code maps matches back to members, chooses the user with the most matches, and uses the user's active task count across all organizations as the tie-breaker.
+
+A completed analysis with no applicable member remains a successful status lookup: `GET` returns `200` with `status: "no_match"` and a reason such as `no_matching_skill`. Request-time conflicts such as an already assigned or ineligible task return `409`. The worker rechecks and locks current database state before assignment, so it never overwrites a manual assignment.
 
 ### Sprint planning
 
@@ -223,20 +246,30 @@ docker compose exec -T api cat /tmp/projecthub-sprint-planning.log
 
 This file is a development diagnostic rather than a persistent audit log. It may contain project data and is removed whenever the API container is recreated.
 
+Task assignment writes a separate rotating JSON Lines diagnostic containing redacted, length-capped response bodies from each applicable model stage and their validation result:
+
+```powershell
+docker compose exec -T assignment-worker cat /tmp/projecthub-task-assignment.log
+```
+
+This temporary worker log includes run/task identifiers, stage, model, attempt, duration, HTTP status, and normalized errors. Known exact task content and email/UUID-like response values are redacted; prompts, workloads, and skill-to-user mappings are not logged. Because model output can paraphrase sensitive information, access to the file should still be restricted. Durable assignment status remains in PostgreSQL when the container and log are removed.
+
 ## Deployment environment
 
-The default Compose configuration runs the API and PostgreSQL with persistent Docker volumes:
+The default Compose configuration runs the API, the task-assignment worker, and PostgreSQL with persistent Docker volumes:
 
 - `postgres_data` persists database records.
 - `uploads_data` persists uploaded files.
 
-Before a real deployment, copy `.env.example` to `.env`, replace `SECRET_KEY` with a long, unique random value, set the Ollama variables above, and apply migrations before using sprint planning:
+Before a real deployment, copy `.env.example` to `.env`, replace `SECRET_KEY` with a long, unique random value, set the Ollama and assignment-worker variables, and apply migrations before using either AI feature:
 
 ```powershell
 Copy-Item .env.example .env
 docker compose up --build -d
 docker compose exec -T api alembic upgrade head
 ```
+
+The assignment worker tolerates a database whose migration is still pending and retries polling; its Compose service also restarts unless explicitly stopped. Assignment processing begins after the migration succeeds.
 
 Stop the stack without deleting its data:
 
@@ -260,7 +293,7 @@ docker compose -f compose.test.yaml down
 
 ## Migrations
 
-The initial and sprint-planning migrations are located in `alembic/versions/`. Apply outstanding migrations in the deployment container with:
+The initial, sprint-planning, and task-assignment migrations are located in `alembic/versions/`. Apply outstanding migrations in the deployment container with:
 
 ```powershell
 docker compose exec -T api alembic upgrade head
@@ -284,9 +317,11 @@ The test suite runs against a fresh PostgreSQL database and covers:
 - Authorization boundaries between users
 - Case-insensitive project and task search
 - Sprint-plan persistence, lifecycle rules, validation, and mocked Ollama generation
+- Global user-skill normalization, replacement, and isolation
+- Assignment authorization, two-stage validation, durable processing, selection, and diagnostics
 
 ## Scope intentionally excluded
 
-To keep ProjectHub a focused learning project, it does not include background workers, message queues, microservices, GraphQL, WebSockets, payments, email, external identity providers, cloud file storage, or automatic task reassignment/closure without user acceptance.
+To keep ProjectHub focused, it uses PostgreSQL directly for its one durable assignment queue and does not include an external message broker, microservices, GraphQL, WebSockets, payments, email, external identity providers, cloud file storage, or automatic workload rebalancing.
 
 Redis caching is intentionally deferred as an optional future phase.

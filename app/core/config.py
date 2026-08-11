@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import PostgresDsn
+from pydantic import Field, PostgresDsn
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str | None = None
     ollama_timeout_seconds: float = 600.0
+    assignment_worker_poll_seconds: float = Field(default=2.0, gt=0)
+    assignment_worker_lease_seconds: int = Field(default=1500, ge=1)
+    assignment_worker_max_attempts: int = Field(default=3, ge=1, le=10)
 
 
 @lru_cache

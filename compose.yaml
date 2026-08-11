@@ -12,10 +12,32 @@ services:
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-}
       OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-180}
+      ASSIGNMENT_WORKER_POLL_SECONDS: ${ASSIGNMENT_WORKER_POLL_SECONDS:-2}
+      ASSIGNMENT_WORKER_LEASE_SECONDS: ${ASSIGNMENT_WORKER_LEASE_SECONDS:-1500}
+      ASSIGNMENT_WORKER_MAX_ATTEMPTS: ${ASSIGNMENT_WORKER_MAX_ATTEMPTS:-3}
     ports:
       - "8000:8000"
     volumes:
       - uploads_data:/app/app/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+
+  assignment-worker:
+    build: .
+    command: python -m app.workers.task_assignment
+    restart: unless-stopped
+    environment:
+      APP_NAME: ${APP_NAME:-ProjectHub}
+      APP_ENV: ${APP_ENV:-production}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://projecthub:projecthub@db:5432/projecthub}
+      SECRET_KEY: ${SECRET_KEY:-change-this-development-secret-before-deployment}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-}
+      OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-180}
+      ASSIGNMENT_WORKER_POLL_SECONDS: ${ASSIGNMENT_WORKER_POLL_SECONDS:-2}
+      ASSIGNMENT_WORKER_LEASE_SECONDS: ${ASSIGNMENT_WORKER_LEASE_SECONDS:-1500}
+      ASSIGNMENT_WORKER_MAX_ATTEMPTS: ${ASSIGNMENT_WORKER_MAX_ATTEMPTS:-3}
     depends_on:
       db:
         condition: service_healthy

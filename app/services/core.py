@@ -1,20 +1,23 @@
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
 
 from fastapi import HTTPException, status
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.models.comment import Comment
 from app.models.organization import Organization, OrganizationMember
 from app.models.project import Project
 from app.models.task import Task
+from app.models.task_assignment import TaskAssignmentRun
 from app.models.user import User
 from app.repositories.core import CoreRepository
-from app.services.storage import LocalAttachmentStorage
 from app.schemas.comment import CommentCreate
 from app.schemas.organization import OrganizationCreate, OrganizationUpdate
 from app.schemas.project import ProjectCreate, ProjectUpdate
 from app.schemas.task import TaskCreate, TaskUpdate
+from app.services.storage import LocalAttachmentStorage
 
 
 class CoreService:
@@ -49,6 +52,11 @@ class CoreService:
     def delete_organization(self, organization_id: UUID) -> None:
         organization = self._organization(organization_id)
         self._require_owner(organization)
+        self.db.execute(
+            select(Organization.id)
+            .where(Organization.id == organization.id)
+            .with_for_update()
+        ).scalar_one()
         filepaths = self.repository.attachment_filepaths_for_organization(organization.id)
         self.repository.delete(organization)
         self._delete_attachment_files(filepaths)
@@ -118,6 +126,24 @@ class CoreService:
             self._require_assignee_membership(organization.id, changes["assignee_id"])
         for field, value in changes.items():
             setattr(task, field, value)
+        if changes.get("assignee_id") is not None:
+            self.db.execute(
+                update(TaskAssignmentRun)
+                .where(
+                    TaskAssignmentRun.task_id == task.id,
+                    TaskAssignmentRun.status.in_(("queued", "running")),
+                )
+                .values(
+                    status="superseded",
+                    reason_code="task_already_assigned",
+                    explanation="The task was assigned manually before analysis completed.",
+                    error_category=None,
+                    error_detail=None,
+                    completed_at=datetime.now(UTC),
+                    lease_expires_at=None,
+                    worker_id=None,
+                )
+            )
         return self.repository.save(task)
 
     def delete_task(self, task_id: UUID) -> None:
